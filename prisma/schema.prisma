@@ -1,0 +1,433 @@
+// Y3 Syllabus Tracker Master Database Schema
+// Learn more about Prisma schema in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// 1. Organization & Academic Calendar
+// ============================================================================
+
+model School {
+  id        String   @id @default(cuid())
+  name      String
+  code      String?  @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users                  User[]
+  academicYears          AcademicYear[]
+  grades                 Grade[]
+  students               Student[]
+  auditLogs              AuditLog[]
+}
+
+model AcademicYear {
+  id        String   @id @default(cuid())
+  name      String   // e.g. "2025-2026"
+  startDate DateTime?
+  endDate   DateTime?
+  isCurrent Boolean  @default(false)
+  schoolId  String
+  school    School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  students               Student[]
+  teacherAssignments     TeacherAssignment[]
+  coordinatorAssignments CoordinatorAssignment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================================================
+// 2. Auth.js (NextAuth) & User Management
+// ============================================================================
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  role          String    @default("TEACHER") // ADMIN, PRINCIPAL, COORDINATOR, TEACHER, STUDENT
+
+  schoolId      String?
+  school        School?   @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+
+  accounts               Account[]
+  sessions               Session[]
+  Authenticator          Authenticator[]
+  students               Student[]
+  teacherAssignments     TeacherAssignment[]
+  coordinatorAssignments CoordinatorAssignment[]
+  completionRequests     CompletionRequest[]
+  completionApprovals    CompletionApproval[]
+  auditLogs              AuditLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+model Authenticator {
+  credentialID         String  @unique
+  userId               String
+  providerAccountId    String
+  credentialPublicKey  String
+  counter              Int
+  credentialDeviceType String
+  credentialBackedUp   Boolean
+  transports           String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, credentialID])
+}
+
+// ============================================================================
+// 3. Academic Hierarchy (Grade -> Subject -> Chapter -> Topic)
+// ============================================================================
+
+model Grade {
+  id        String   @id @default(cuid())
+  name      String   // e.g. "Grade 3"
+  level     Int?     // e.g. 3
+  schoolId  String
+  school    School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  subjects               Subject[]
+  students               Student[]
+  teacherAssignments     TeacherAssignment[]
+  coordinatorAssignments CoordinatorAssignment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Subject {
+  id        String   @id @default(cuid())
+  name      String   // e.g. "Mathematics"
+  code      String?
+  gradeId   String
+  grade     Grade    @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+
+  chapters               Chapter[]
+  teacherAssignments     TeacherAssignment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Chapter {
+  id          String   @id @default(cuid())
+  title       String
+  order       Int      @default(0)
+  description String?
+  subjectId   String
+  subject     Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  topics      Topic[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Topic {
+  id          String   @id @default(cuid())
+  title       String
+  code        String?
+  order       Int      @default(0)
+  description String?
+  chapterId   String
+  chapter     Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  curriculumTransactions CurriculumTransaction[]
+  rememberingRecreatings RememberingRecreating[]
+  guidedPractices        GuidedPractice[]
+  evaluations            Evaluation[]
+  remedialActions        RemedialAction[]
+  completionRequests     CompletionRequest[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ============================================================================
+// 4. Students & Role Assignments
+// ============================================================================
+
+model Student {
+  id             String       @id @default(cuid())
+  userId         String?      @unique
+  user           User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rollNumber     String?
+
+  gradeId        String
+  grade          Grade        @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+
+  academicYearId String
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+
+  schoolId       String
+  school         School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  curriculumTransactions CurriculumTransaction[]
+  rememberingRecreatings RememberingRecreating[]
+  guidedPractices        GuidedPractice[]
+  evaluationMarks        EvaluationMark[]
+  remedialActions        RemedialAction[]
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model TeacherAssignment {
+  id             String       @id @default(cuid())
+  teacherId      String
+  teacher        User         @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  gradeId        String
+  grade          Grade        @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+
+  subjectId      String
+  subject        Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  academicYearId String
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model CoordinatorAssignment {
+  id             String       @id @default(cuid())
+  coordinatorId String
+  coordinator    User         @relation(fields: [coordinatorId], references: [id], onDelete: Cascade)
+
+  gradeId        String
+  grade          Grade        @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+
+  academicYearId String
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+// ============================================================================
+// 5. Five Learning Elements & Evaluation System
+// ============================================================================
+
+model CurriculumTransaction {
+  id           String    @id @default(cuid())
+  topicId      String
+  topic        Topic     @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  studentId    String
+  student      Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  status       String    @default("PLANNED") // PLANNED, IN_PROGRESS, TRANSACTED
+  timingStatus String    @default("ON_TIME") // ON_TIME, DELAYED
+  transactedAt DateTime?
+  notes        String?
+
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([topicId, studentId])
+}
+
+model RememberingRecreating {
+  id          String    @id @default(cuid())
+  topicId     String
+  topic       Topic     @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  studentId   String
+  student     Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  type        String    @default("ASSIGNMENT") // CLASSWORK, ASSIGNMENT, NOTES, WORKSHEET, OTHER
+  status      String    @default("PENDING") // PENDING, COMPLETED
+  timingStatus String   @default("ON_TIME") // ON_TIME, DELAYED
+  score       Float?
+  completedAt DateTime?
+  notes       String?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([topicId, studentId])
+}
+
+model GuidedPractice {
+  id          String    @id @default(cuid())
+  topicId     String
+  topic       Topic     @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  studentId   String
+  student     Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  status      String    @default("IN_PROGRESS") // NOT_STARTED, IN_PROGRESS, COMPLETED
+  timingStatus String   @default("ON_TIME") // ON_TIME, DELAYED
+  completedAt DateTime?
+  feedback    String?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([topicId, studentId])
+}
+
+model Evaluation {
+  id          String           @id @default(cuid())
+  topicId     String
+  topic       Topic            @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  title       String
+  type        String           @default("UNIT_TEST") // UNIT_TEST, QUIZ, FORMATIVE, SUMMATIVE
+  maxMarks    Float            @default(100)
+  date        DateTime?
+  timingStatus String          @default("ON_TIME") // ON_TIME, DELAYED
+
+  evaluationMarks EvaluationMark[]
+
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model EvaluationMark {
+  id            String     @id @default(cuid())
+  evaluationId  String
+  evaluation    Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+
+  studentId     String
+  student       Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  attendance    String     @default("PRESENT") // PRESENT, ABSENT
+  marksObtained Float
+  percentage    Float      @default(0)
+  remarks       String?
+
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@unique([evaluationId, studentId])
+}
+
+model RemedialAction {
+  id          String    @id @default(cuid())
+  topicId     String
+  topic       Topic     @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  studentId   String
+  student     Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  required    Boolean   @default(true)
+  actionPlan  String
+  status      String    @default("PENDING") // PENDING, IN_PROGRESS, RESOLVED
+  resolvedAt  DateTime?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([topicId, studentId])
+}
+
+// ============================================================================
+// 6. Topic Completion Workflow & Audit Logging
+// ============================================================================
+
+model CompletionRequest {
+  id              String               @id @default(cuid())
+  topicId         String
+  topic           Topic                @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  teacherId       String
+  teacher         User                 @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  status          String               @default("PENDING") // PENDING, APPROVED, REJECTED
+  requestedAt     DateTime             @default(now())
+  notes           String?
+  rejectionReason String?
+
+  completionApprovals CompletionApproval[]
+
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+}
+
+model CompletionApproval {
+  id                  String            @id @default(cuid())
+  requestId           String
+  completionRequest   CompletionRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  coordinatorId       String
+  coordinator         User              @relation(fields: [coordinatorId], references: [id], onDelete: Cascade)
+
+  status              String            @default("APPROVED") // APPROVED, REJECTED
+  approvedAt          DateTime          @default(now())
+  remarks             String?
+
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+}
+
+model AuditLog {
+  id            String   @id @default(cuid())
+  action        String
+  entity        String
+  entityId      String
+
+  performedById String?
+  performedBy   User?    @relation(fields: [performedById], references: [id], onDelete: SetNull)
+
+  schoolId      String?
+  school        School?  @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+
+  details       String?
+  createdAt     DateTime @default(now())
+}
